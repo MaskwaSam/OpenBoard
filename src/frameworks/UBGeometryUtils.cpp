@@ -443,6 +443,104 @@ qreal UBGeometryUtils::angle(const QPointF& p1, const QPointF& p2, const QPointF
 
 
 /**
+ * @brief Build and return a polygon from a line segment with calligraphic width variation
+ *
+ * A calligraphy pen has a flat nib at a specific angle. The effective width of the stroke
+ * varies based on the direction of the stroke relative to the nib angle.
+ *
+ * @param pLine The line to convert to a polygon
+ * @param pMaxWidth The maximum width (default pen width: 1.5, 3.0, or 8.0)
+ * @param pNibAngle The angle of the calligraphy nib in degrees (default 45°)
+ * @return A polygon representing the calligraphic stroke
+ */
+QPolygonF UBGeometryUtils::calligraphyLineToPolygon(const QLineF& pLine, const qreal& pMaxWidth, const qreal& pNibAngle)
+{
+    // Calculate the effective width based on stroke direction relative to nib angle
+    // The width varies from minWidth (when parallel to nib) to maxWidth (when perpendicular)
+    qreal minWidth = pMaxWidth * 0.25; // Minimum width is 25% of maximum
+
+    // Get the angle of the stroke
+    qreal strokeAngle = pLine.angle();
+
+    // Calculate the angle difference between stroke and nib
+    qreal angleDiff = qAbs(strokeAngle - pNibAngle);
+
+    // Normalize angle difference to 0-90 degrees
+    while (angleDiff > 90.0)
+        angleDiff = qAbs(angleDiff - 90.0);
+
+    // Calculate effective width using sine (perpendicular to nib = max width)
+    qreal effectiveWidth = minWidth + (pMaxWidth - minWidth) * qAbs(sin(angleDiff * PI / 180.0));
+
+    // Use the standard lineToPolygon with the calculated effective width
+    return lineToPolygon(pLine, effectiveWidth);
+}
+
+/**
+ * @brief Build and return a polygon from a list of points with calligraphic width variation
+ *
+ * Creates a curved stroke where the width varies based on the direction of each segment
+ * relative to the calligraphy nib angle.
+ *
+ * @param points List of points defining the curve
+ * @param maxWidth The maximum width (default pen width)
+ * @param nibAngle The angle of the calligraphy nib in degrees (default 45°)
+ * @return A polygon representing the calligraphic stroke
+ */
+QPolygonF UBGeometryUtils::calligraphyCurveToPolygon(const QList<QPointF>& points, qreal maxWidth, qreal nibAngle)
+{
+    int n_points = points.size();
+
+    if (n_points < 2)
+        return QPolygonF();
+
+    if (n_points == 2)
+        return calligraphyLineToPolygon(QLineF(points[0], points[1]), maxWidth, nibAngle);
+
+    // Calculate width for each point based on stroke direction
+    QList<QPair<QPointF, qreal> > pointsAndWidths;
+    qreal minWidth = maxWidth * 0.25;
+
+    for (int i(0); i < n_points; ++i) {
+        qreal effectiveWidth;
+
+        if (i == 0) {
+            // For first point, use direction to next point
+            QLineF segment(points[i], points[i+1]);
+            qreal strokeAngle = segment.angle();
+            qreal angleDiff = qAbs(strokeAngle - nibAngle);
+            while (angleDiff > 90.0)
+                angleDiff = qAbs(angleDiff - 90.0);
+            effectiveWidth = minWidth + (maxWidth - minWidth) * qAbs(sin(angleDiff * PI / 180.0));
+        }
+        else if (i == n_points - 1) {
+            // For last point, use direction from previous point
+            QLineF segment(points[i-1], points[i]);
+            qreal strokeAngle = segment.angle();
+            qreal angleDiff = qAbs(strokeAngle - nibAngle);
+            while (angleDiff > 90.0)
+                angleDiff = qAbs(angleDiff - 90.0);
+            effectiveWidth = minWidth + (maxWidth - minWidth) * qAbs(sin(angleDiff * PI / 180.0));
+        }
+        else {
+            // For middle points, average the direction from previous and to next point
+            QLineF segment1(points[i-1], points[i]);
+            QLineF segment2(points[i], points[i+1]);
+            qreal avgAngle = (segment1.angle() + segment2.angle()) / 2.0;
+            qreal angleDiff = qAbs(avgAngle - nibAngle);
+            while (angleDiff > 90.0)
+                angleDiff = qAbs(angleDiff - 90.0);
+            effectiveWidth = minWidth + (maxWidth - minWidth) * qAbs(sin(angleDiff * PI / 180.0));
+        }
+
+        pointsAndWidths << QPair<QPointF, qreal>(points[i], effectiveWidth);
+    }
+
+    // Use the existing curveToPolygon with calculated widths
+    return curveToPolygon(pointsAndWidths, true, true);
+}
+
+/**
  * @brief Calculate a quadratic Bézier curve and return it in the form of a list of points
  * @param p0 The start point of the curve
  * @param p1 The control point of the curve

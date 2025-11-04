@@ -110,7 +110,7 @@ void UBDrawingController::setStylusTool(int tool)
             mLatestDrawingTool = mStylusTool;
         }
 
-        if (tool == UBStylusTool::Pen || tool == UBStylusTool::Line)
+        if (tool == UBStylusTool::Pen || tool == UBStylusTool::Line || tool == UBStylusTool::Calligraphy)
         {
              emit lineWidthIndexChanged(UBSettings::settings()->penWidthIndex());
              emit colorIndexChanged(UBSettings::settings()->penColorIndex());
@@ -178,7 +178,8 @@ bool UBDrawingController::isDrawingTool(int tool)
 
     return (tool == UBStylusTool::Pen)
             || (tool == UBStylusTool::Marker)
-            || (tool == UBStylusTool::Line);
+            || (tool == UBStylusTool::Line)
+            || (tool == UBStylusTool::Calligraphy);
 }
 
 bool UBDrawingController::isSnappingTool() const
@@ -191,7 +192,7 @@ bool UBDrawingController::isSnappingTool() const
 
 int UBDrawingController::currentToolWidthIndex()
 {
-    if (stylusTool() == UBStylusTool::Pen || stylusTool() == UBStylusTool::Line)
+    if (stylusTool() == UBStylusTool::Pen || stylusTool() == UBStylusTool::Line || stylusTool() == UBStylusTool::Calligraphy)
         return UBSettings::settings()->penWidthIndex();
     else if (stylusTool() == UBStylusTool::Marker)
         return UBSettings::settings()->markerWidthIndex();
@@ -202,7 +203,7 @@ int UBDrawingController::currentToolWidthIndex()
 
 qreal UBDrawingController::currentToolWidth()
 {
-    if (stylusTool() == UBStylusTool::Pen || stylusTool() == UBStylusTool::Line)
+    if (stylusTool() == UBStylusTool::Pen || stylusTool() == UBStylusTool::Line || stylusTool() == UBStylusTool::Calligraphy)
         return UBSettings::settings()->currentPenWidth();
     else if (stylusTool() == UBStylusTool::Marker)
         return UBSettings::settings()->currentMarkerWidth();
@@ -223,7 +224,8 @@ void UBDrawingController::setLineWidthIndex(int index)
         UBSettings::settings()->setPenWidthIndex(index);
 
         if(stylusTool() != UBStylusTool::Line
-            && stylusTool() != UBStylusTool::Selector)
+            && stylusTool() != UBStylusTool::Selector
+            && stylusTool() != UBStylusTool::Calligraphy)
         {
             setStylusTool(UBStylusTool::Pen);
         }
@@ -235,7 +237,7 @@ void UBDrawingController::setLineWidthIndex(int index)
 
 int UBDrawingController::currentToolColorIndex()
 {
-    if (stylusTool() == UBStylusTool::Pen || stylusTool() == UBStylusTool::Line)
+    if (stylusTool() == UBStylusTool::Pen || stylusTool() == UBStylusTool::Line || stylusTool() == UBStylusTool::Calligraphy)
     {
         return UBSettings::settings()->penColorIndex();
     }
@@ -258,7 +260,7 @@ QColor UBDrawingController::currentToolColor()
 
 QColor UBDrawingController::toolColor(bool onDarkBackground)
 {
-    if (stylusTool() == UBStylusTool::Pen || stylusTool() == UBStylusTool::Line)
+    if (stylusTool() == UBStylusTool::Pen || stylusTool() == UBStylusTool::Line || stylusTool() == UBStylusTool::Calligraphy)
     {
         return UBSettings::settings()->penColor(onDarkBackground);
     }

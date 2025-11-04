@@ -194,10 +194,12 @@ class UBGraphicsScene: public UBCoreGraphicsScene, public UBItem, public std::en
         void moveTo(const QPointF& pPoint);
         void drawLineTo(const QPointF& pEndPoint, const qreal& pWidth, bool bLineStyle);
         void drawLineTo(const QPointF& pEndPoint, const qreal& pStartWidth, const qreal& endWidth, bool bLineStyle);
+        void drawCalligraphyLineTo(const QPointF& pEndPoint, const qreal& pWidth, qreal pNibAngle = 45.0);
         void eraseLineTo(const QPointF& pEndPoint, const qreal& pWidth);
         void drawArcTo(const QPointF& pCenterPoint, qreal pSpanAngle);
         void drawCurve(const QList<QPair<QPointF, qreal> > &points);
         void drawCurve(const QList<QPointF>& points, qreal startWidth, qreal endWidth);
+        void drawCalligraphyCurve(const QList<QPointF>& points, qreal maxWidth, qreal nibAngle = 45.0);
 
         bool isEmpty() const;
 
@@ -408,9 +410,11 @@ signals:
 
         UBGraphicsPolygonItem* lineToPolygonItem(const QLineF& pLine, const qreal& pWidth);
         UBGraphicsPolygonItem* lineToPolygonItem(const QLineF &pLine, const qreal &pStartWidth, const qreal &pEndWidth);
+        UBGraphicsPolygonItem* calligraphyLineToPolygonItem(const QLineF& pLine, const qreal& pWidth, qreal pNibAngle = 45.0);
 
         UBGraphicsPolygonItem* arcToPolygonItem(const QLineF& pStartRadius, qreal pSpanAngle, qreal pWidth);
         UBGraphicsPolygonItem* curveToPolygonItem(const QList<QPair<QPointF, qreal> > &points);
+        UBGraphicsPolygonItem* calligraphyCurveToPolygonItem(const QList<QPointF>& points, qreal maxWidth, qreal nibAngle = 45.0);
         UBGraphicsPolygonItem* curveToPolygonItem(const QList<QPointF> &points, qreal startWidth, qreal endWidth);
         void addPolygonItemToCurrentStroke(UBGraphicsPolygonItem* polygonItem);
 

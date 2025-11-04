@@ -438,7 +438,7 @@ bool UBGraphicsScene::inputDevicePress(const QPointF& scenePos, const qreal& pre
                 hideMarkerCircle();
 
             // hide the pen preview circle
-            if (currentTool == UBStylusTool::Pen)
+            if (currentTool == UBStylusTool::Pen || currentTool == UBStylusTool::Calligraphy)
                 hidePenCircle();
 
             // ---------------------------------------------------------------
@@ -532,7 +532,7 @@ bool UBGraphicsScene::inputDeviceMove(const QPointF& scenePos, const qreal& pres
         }
     }
 
-    else if (currentTool == UBStylusTool::Pen) {
+    else if (currentTool == UBStylusTool::Pen || currentTool == UBStylusTool::Calligraphy) {
         if (mInputDeviceIsPressed)
             hidePenCircle();
         else {
@@ -633,7 +633,8 @@ bool UBGraphicsScene::inputDeviceMove(const QPointF& scenePos, const qreal& pres
                 bool interpolate = false;
 
                 if ((currentTool == UBStylusTool::Pen && UBSettings::settings()->boardInterpolatePenStrokes->get().toBool())
-                    || (currentTool == UBStylusTool::Marker && UBSettings::settings()->boardInterpolateMarkerStrokes->get().toBool()))
+                    || (currentTool == UBStylusTool::Marker && UBSettings::settings()->boardInterpolateMarkerStrokes->get().toBool())
+                    || (currentTool == UBStylusTool::Calligraphy && UBSettings::settings()->boardInterpolatePenStrokes->get().toBool()))
                 {
                     interpolate = true;
                 }
@@ -650,8 +651,18 @@ bool UBGraphicsScene::inputDeviceMove(const QPointF& scenePos, const qreal& pres
 
                 if (mDistanceFromLastStrokePoint > MIN_DISTANCE) {
                     QList<QPair<QPointF, qreal> > newPoints = mCurrentStroke->addPoint(scenePos, width, interpolate);
-                    if (newPoints.length() > 1)
-                        drawCurve(newPoints);
+                    if (newPoints.length() > 1) {
+                        if (currentTool == UBStylusTool::Calligraphy) {
+                            // For calligraphy, extract points without widths and use constant max width
+                            QList<QPointF> points;
+                            for (const auto& p : newPoints) {
+                                points << p.first;
+                            }
+                            drawCalligraphyCurve(points, width, 45.0);
+                        } else {
+                            drawCurve(newPoints);
+                        }
+                    }
 
                     mDistanceFromLastStrokePoint = 0;
                 }
@@ -671,7 +682,11 @@ bool UBGraphicsScene::inputDeviceMove(const QPointF& scenePos, const qreal& pres
                     {
                         QPointF lastDrawnPoint = mCurrentStroke->points().last().first;
 
-                        mTempPolygon = lineToPolygonItem(QLineF(lastDrawnPoint, scenePos), mPreviousWidth, width);
+                        if (currentTool == UBStylusTool::Calligraphy) {
+                            mTempPolygon = calligraphyLineToPolygonItem(QLineF(lastDrawnPoint, scenePos), width, 45.0);
+                        } else {
+                            mTempPolygon = lineToPolygonItem(QLineF(lastDrawnPoint, scenePos), mPreviousWidth, width);
+                        }
                         addItem(mTempPolygon);
                     }
                 }
@@ -754,7 +769,8 @@ bool UBGraphicsScene::inputDeviceRelease(int tool, Qt::KeyboardModifiers modifie
 
             // replace the stroke by a simplified version of it
             if ((currentTool == UBStylusTool::Pen && UBSettings::settings()->boardSimplifyPenStrokes->get().toBool())
-                || (currentTool == UBStylusTool::Marker && UBSettings::settings()->boardSimplifyMarkerStrokes->get().toBool()))
+                || (currentTool == UBStylusTool::Marker && UBSettings::settings()->boardSimplifyMarkerStrokes->get().toBool())
+                || (currentTool == UBStylusTool::Calligraphy && UBSettings::settings()->boardSimplifyPenStrokes->get().toBool()))
             {
                 simplifyCurrentStroke();
             }
@@ -995,6 +1011,15 @@ void UBGraphicsScene::drawLineTo(const QPointF &pEndPoint, const qreal &startWid
     }
 }
 
+void UBGraphicsScene::drawCalligraphyLineTo(const QPointF& pEndPoint, const qreal& pWidth, qreal pNibAngle)
+{
+    UBGraphicsPolygonItem *polygonItem = calligraphyLineToPolygonItem(QLineF(mPreviousPoint, pEndPoint), pWidth, pNibAngle);
+    addPolygonItemToCurrentStroke(polygonItem);
+
+    mPreviousPoint = pEndPoint;
+    mPreviousWidth = pWidth;
+}
+
 void UBGraphicsScene::drawCurve(const QList<QPair<QPointF, qreal> >& points)
 {
     UBGraphicsPolygonItem* polygonItem = curveToPolygonItem(points);
@@ -1010,6 +1035,15 @@ void UBGraphicsScene::drawCurve(const QList<QPointF>& points, qreal startWidth, 
     addPolygonItemToCurrentStroke(polygonItem);
 
     mPreviousWidth = endWidth;
+    mPreviousPoint = points.last();
+}
+
+void UBGraphicsScene::drawCalligraphyCurve(const QList<QPointF>& points, qreal maxWidth, qreal nibAngle)
+{
+    UBGraphicsPolygonItem* polygonItem = calligraphyCurveToPolygonItem(points, maxWidth, nibAngle);
+    addPolygonItemToCurrentStroke(polygonItem);
+
+    mPreviousWidth = maxWidth;
     mPreviousPoint = points.last();
 }
 
@@ -1266,6 +1300,15 @@ UBGraphicsPolygonItem* UBGraphicsScene::lineToPolygonItem(const QLineF &pLine, c
     return polygonItem;
 }
 
+UBGraphicsPolygonItem* UBGraphicsScene::calligraphyLineToPolygonItem(const QLineF& pLine, const qreal& pWidth, qreal pNibAngle)
+{
+    UBGraphicsPolygonItem *polygonItem = new UBGraphicsPolygonItem(pLine, pWidth, pNibAngle, true);
+
+    initPolygonItem(polygonItem);
+
+    return polygonItem;
+}
+
 void UBGraphicsScene::initPolygonItem(UBGraphicsPolygonItem* polygonItem)
 {
     QColor colorOnDarkBG;
@@ -1276,7 +1319,7 @@ void UBGraphicsScene::initPolygonItem(UBGraphicsPolygonItem* polygonItem)
         colorOnDarkBG = UBApplication::boardController->markerColorOnDarkBackground();
         colorOnLightBG = UBApplication::boardController->markerColorOnLightBackground();
     }
-    else // settings->stylusTool() == UBStylusTool::Pen + failsafe
+    else // settings->stylusTool() == UBStylusTool::Pen or UBStylusTool::Calligraphy + failsafe
     {
         colorOnDarkBG = UBApplication::boardController->penColorOnDarkBackground();
         colorOnLightBG = UBApplication::boardController->penColorOnLightBackground();
@@ -1317,6 +1360,13 @@ UBGraphicsPolygonItem* UBGraphicsScene::curveToPolygonItem(const QList<QPair<QPo
 UBGraphicsPolygonItem* UBGraphicsScene::curveToPolygonItem(const QList<QPointF>& points, qreal startWidth, qreal endWidth)
 {
     QPolygonF polygon = UBGeometryUtils::curveToPolygon(points, startWidth, endWidth);
+
+    return polygonToPolygonItem(polygon);
+}
+
+UBGraphicsPolygonItem* UBGraphicsScene::calligraphyCurveToPolygonItem(const QList<QPointF>& points, qreal maxWidth, qreal nibAngle)
+{
+    QPolygonF polygon = UBGeometryUtils::calligraphyCurveToPolygon(points, maxWidth, nibAngle);
 
     return polygonToPolygonItem(polygon);
 }

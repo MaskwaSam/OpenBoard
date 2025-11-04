@@ -85,6 +85,19 @@ UBGraphicsPolygonItem::UBGraphicsPolygonItem (const QLineF& pLine, qreal pStartW
     initialize();
 }
 
+UBGraphicsPolygonItem::UBGraphicsPolygonItem (const QLineF& pLine, qreal pWidth, qreal pNibAngle, bool isCalligraphy)
+    : QGraphicsPolygonItem(isCalligraphy ? UBGeometryUtils::calligraphyLineToPolygon(pLine, pWidth, pNibAngle)
+                                          : UBGeometryUtils::lineToPolygon(pLine, pWidth))
+    , mOriginalLine(pLine)
+    , mOriginalWidth(pWidth)
+    , mIsNominalLine(true)
+    , mStroke(0)
+    , mpGroup(NULL)
+{
+    // NOOP
+    initialize();
+}
+
 
 void UBGraphicsPolygonItem::initialize()
 {

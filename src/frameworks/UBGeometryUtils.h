@@ -45,6 +45,9 @@ class UBGeometryUtils
 
         static QPolygonF arcToPolygon(const QLineF& startRadius, qreal spanAngle, qreal width);
 
+        static QPolygonF calligraphyLineToPolygon(const QLineF& pLine, const qreal& pMaxWidth, const qreal& pNibAngle = 45.0);
+        static QPolygonF calligraphyCurveToPolygon(const QList<QPointF>& points, qreal maxWidth, qreal nibAngle = 45.0);
+
         static QPolygonF lineToPolygon(const QPointF& pStart, const QPointF& pEnd,
                 const qreal& pStartWidth, const qreal& pEndWidth);
         static QPolygonF curveToPolygon(const QList<QPointF>& points, qreal startWidth, qreal endWidth);
