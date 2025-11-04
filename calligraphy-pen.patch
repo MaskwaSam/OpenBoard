@@ -1,0 +1,502 @@
+From 383395132bcf41c0cb812464b68c0d30a81659ce Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 4 Nov 2025 19:25:34 +0000
+Subject: [PATCH] Implement calligraphy pen tool using default pen widths
+
+Add a new calligraphy pen utensil that creates variable-width strokes
+based on the drawing angle, simulating a traditional calligraphy pen
+with a flat nib at 45 degrees. The tool uses the same width settings
+as the default pen (Fine: 1.5, Medium: 3.0, Strong: 8.0).
+
+Key features:
+- Calligraphic effect: stroke width varies from 25% to 100% of the
+  configured pen width based on drawing direction
+- Full integration with existing drawing pipeline including stroke
+  interpolation, simplification, and pressure sensitivity
+- UI: Added to stylus palette with Ctrl+G keyboard shortcut
+- Uses pen colors and settings for consistency with standard pen tool
+
+Modified files:
+- Core: Added Calligraphy enum to UBStylusTool
+- Geometry: Implemented calligraphy-specific polygon generation
+- Scene: Integrated calligraphy drawing methods
+- Controller: Extended drawing controller to support calligraphy tool
+- UI: Added action and button to stylus palette
+
+The calligraphy pen provides an artistic alternative to the standard
+pen while maintaining the familiar width and color configurations.
+---
+ resources/forms/mainWindow.ui        | 19 ++++++
+ src/board/UBDrawingController.cpp    | 16 +++--
+ src/core/UB.h                        |  3 +-
+ src/domain/UBGraphicsPolygonItem.cpp | 13 ++++
+ src/domain/UBGraphicsPolygonItem.h   |  1 +
+ src/domain/UBGraphicsScene.cpp       | 66 ++++++++++++++++---
+ src/domain/UBGraphicsScene.h         |  4 ++
+ src/frameworks/UBGeometryUtils.cpp   | 98 ++++++++++++++++++++++++++++
+ src/frameworks/UBGeometryUtils.h     |  3 +
+ src/gui/UBStylusPalette.cpp          |  1 +
+ 10 files changed, 208 insertions(+), 16 deletions(-)
+
+diff --git a/resources/forms/mainWindow.ui b/resources/forms/mainWindow.ui
+index e7c76e6..37fdc26 100644
+--- a/resources/forms/mainWindow.ui
++++ b/resources/forms/mainWindow.ui
+@@ -1573,6 +1573,25 @@
+     <string>Ctrl+J</string>
+    </property>
+   </action>
++  <action name="actionCalligraphy">
++   <property name="checkable">
++    <bool>true</bool>
++   </property>
++   <property name="icon">
++    <iconset resource="../OpenBoard.qrc">
++     <normaloff>:/images/stylusPalette/pen.png</normaloff>
++     <normalon>:/images/stylusPalette/penOn.png</normalon>:/images/stylusPalette/pen.png</iconset>
++   </property>
++   <property name="text">
++    <string>Calligraphy</string>
++   </property>
++   <property name="toolTip">
++    <string>Calligraphy Pen</string>
++   </property>
++   <property name="shortcut">
++    <string>Ctrl+G</string>
++   </property>
++  </action>
+   <action name="actionText">
+    <property name="checkable">
+     <bool>true</bool>
+diff --git a/src/board/UBDrawingController.cpp b/src/board/UBDrawingController.cpp
+index 3af0263..5602ca1 100644
+--- a/src/board/UBDrawingController.cpp
++++ b/src/board/UBDrawingController.cpp
+@@ -110,7 +110,7 @@ void UBDrawingController::setStylusTool(int tool)
+             mLatestDrawingTool = mStylusTool;
+         }
+
+-        if (tool == UBStylusTool::Pen || tool == UBStylusTool::Line)
++        if (tool == UBStylusTool::Pen || tool == UBStylusTool::Line || tool == UBStylusTool::Calligraphy)
+         {
+              emit lineWidthIndexChanged(UBSettings::settings()->penWidthIndex());
+              emit colorIndexChanged(UBSettings::settings()->penColorIndex());
+@@ -178,7 +178,8 @@ bool UBDrawingController::isDrawingTool(int tool)
+
+     return (tool == UBStylusTool::Pen)
+             || (tool == UBStylusTool::Marker)
+-            || (tool == UBStylusTool::Line);
++            || (tool == UBStylusTool::Line)
++            || (tool == UBStylusTool::Calligraphy);
+ }
+
+ bool UBDrawingController::isSnappingTool() const
+@@ -191,7 +192,7 @@ bool UBDrawingController::isSnappingTool() const
+
+ int UBDrawingController::currentToolWidthIndex()
+ {
+-    if (stylusTool() == UBStylusTool::Pen || stylusTool() == UBStylusTool::Line)
++    if (stylusTool() == UBStylusTool::Pen || stylusTool() == UBStylusTool::Line || stylusTool() == UBStylusTool::Calligraphy)
+         return UBSettings::settings()->penWidthIndex();
+     else if (stylusTool() == UBStylusTool::Marker)
+         return UBSettings::settings()->markerWidthIndex();
+@@ -202,7 +203,7 @@ int UBDrawingController::currentToolWidthIndex()
+
+ qreal UBDrawingController::currentToolWidth()
+ {
+-    if (stylusTool() == UBStylusTool::Pen || stylusTool() == UBStylusTool::Line)
++    if (stylusTool() == UBStylusTool::Pen || stylusTool() == UBStylusTool::Line || stylusTool() == UBStylusTool::Calligraphy)
+         return UBSettings::settings()->currentPenWidth();
+     else if (stylusTool() == UBStylusTool::Marker)
+         return UBSettings::settings()->currentMarkerWidth();
+@@ -223,7 +224,8 @@ void UBDrawingController::setLineWidthIndex(int index)
+         UBSettings::settings()->setPenWidthIndex(index);
+
+         if(stylusTool() != UBStylusTool::Line
+-            && stylusTool() != UBStylusTool::Selector)
++            && stylusTool() != UBStylusTool::Selector
++            && stylusTool() != UBStylusTool::Calligraphy)
+         {
+             setStylusTool(UBStylusTool::Pen);
+         }
+@@ -235,7 +237,7 @@ void UBDrawingController::setLineWidthIndex(int index)
+
+ int UBDrawingController::currentToolColorIndex()
+ {
+-    if (stylusTool() == UBStylusTool::Pen || stylusTool() == UBStylusTool::Line)
++    if (stylusTool() == UBStylusTool::Pen || stylusTool() == UBStylusTool::Line || stylusTool() == UBStylusTool::Calligraphy)
+     {
+         return UBSettings::settings()->penColorIndex();
+     }
+@@ -258,7 +260,7 @@ QColor UBDrawingController::currentToolColor()
+
+ QColor UBDrawingController::toolColor(bool onDarkBackground)
+ {
+-    if (stylusTool() == UBStylusTool::Pen || stylusTool() == UBStylusTool::Line)
++    if (stylusTool() == UBStylusTool::Pen || stylusTool() == UBStylusTool::Line || stylusTool() == UBStylusTool::Calligraphy)
+     {
+         return UBSettings::settings()->penColor(onDarkBackground);
+     }
+diff --git a/src/core/UB.h b/src/core/UB.h
+index bfa6a76..bfbdcaf 100644
+--- a/src/core/UB.h
++++ b/src/core/UB.h
+@@ -74,7 +74,8 @@ struct UBStylusTool
+         Pointer,
+         Line,
+         Text,
+-        Capture
++        Capture,
++        Calligraphy
+     };
+ };
+
+diff --git a/src/domain/UBGraphicsPolygonItem.cpp b/src/domain/UBGraphicsPolygonItem.cpp
+index acafdac..32b3dc5 100644
+--- a/src/domain/UBGraphicsPolygonItem.cpp
++++ b/src/domain/UBGraphicsPolygonItem.cpp
+@@ -85,6 +85,19 @@ UBGraphicsPolygonItem::UBGraphicsPolygonItem (const QLineF& pLine, qreal pStartW
+     initialize();
+ }
+
++UBGraphicsPolygonItem::UBGraphicsPolygonItem (const QLineF& pLine, qreal pWidth, qreal pNibAngle, bool isCalligraphy)
++    : QGraphicsPolygonItem(isCalligraphy ? UBGeometryUtils::calligraphyLineToPolygon(pLine, pWidth, pNibAngle)
++                                          : UBGeometryUtils::lineToPolygon(pLine, pWidth))
++    , mOriginalLine(pLine)
++    , mOriginalWidth(pWidth)
++    , mIsNominalLine(true)
++    , mStroke(0)
++    , mpGroup(NULL)
++{
++    // NOOP
++    initialize();
++}
++
+
+ void UBGraphicsPolygonItem::initialize()
+ {
+diff --git a/src/domain/UBGraphicsPolygonItem.h b/src/domain/UBGraphicsPolygonItem.h
+index c131118..15672c7 100644
+--- a/src/domain/UBGraphicsPolygonItem.h
++++ b/src/domain/UBGraphicsPolygonItem.h
+@@ -47,6 +47,7 @@ class UBGraphicsPolygonItem : public QGraphicsPolygonItem, public UBItem
+         UBGraphicsPolygonItem(QGraphicsItem * parent = 0 );
+         UBGraphicsPolygonItem(const QLineF& line, qreal pWidth);
+         UBGraphicsPolygonItem(const QLineF& pLine, qreal pStartWidth, qreal pEndWidth);
++        UBGraphicsPolygonItem(const QLineF& pLine, qreal pWidth, qreal pNibAngle, bool isCalligraphy);
+         UBGraphicsPolygonItem(const QPolygonF & polygon, QGraphicsItem * parent = 0);
+
+         ~UBGraphicsPolygonItem();
+diff --git a/src/domain/UBGraphicsScene.cpp b/src/domain/UBGraphicsScene.cpp
+index db37a01..9e2e75c 100644
+--- a/src/domain/UBGraphicsScene.cpp
++++ b/src/domain/UBGraphicsScene.cpp
+@@ -438,7 +438,7 @@ bool UBGraphicsScene::inputDevicePress(const QPointF& scenePos, const qreal& pre
+                 hideMarkerCircle();
+
+             // hide the pen preview circle
+-            if (currentTool == UBStylusTool::Pen)
++            if (currentTool == UBStylusTool::Pen || currentTool == UBStylusTool::Calligraphy)
+                 hidePenCircle();
+
+             // ---------------------------------------------------------------
+@@ -532,7 +532,7 @@ bool UBGraphicsScene::inputDeviceMove(const QPointF& scenePos, const qreal& pres
+         }
+     }
+
+-    else if (currentTool == UBStylusTool::Pen) {
++    else if (currentTool == UBStylusTool::Pen || currentTool == UBStylusTool::Calligraphy) {
+         if (mInputDeviceIsPressed)
+             hidePenCircle();
+         else {
+@@ -633,7 +633,8 @@ bool UBGraphicsScene::inputDeviceMove(const QPointF& scenePos, const qreal& pres
+                 bool interpolate = false;
+
+                 if ((currentTool == UBStylusTool::Pen && UBSettings::settings()->boardInterpolatePenStrokes->get().toBool())
+-                    || (currentTool == UBStylusTool::Marker && UBSettings::settings()->boardInterpolateMarkerStrokes->get().toBool()))
++                    || (currentTool == UBStylusTool::Marker && UBSettings::settings()->boardInterpolateMarkerStrokes->get().toBool())
++                    || (currentTool == UBStylusTool::Calligraphy && UBSettings::settings()->boardInterpolatePenStrokes->get().toBool()))
+                 {
+                     interpolate = true;
+                 }
+@@ -650,8 +651,18 @@ bool UBGraphicsScene::inputDeviceMove(const QPointF& scenePos, const qreal& pres
+
+                 if (mDistanceFromLastStrokePoint > MIN_DISTANCE) {
+                     QList<QPair<QPointF, qreal> > newPoints = mCurrentStroke->addPoint(scenePos, width, interpolate);
+-                    if (newPoints.length() > 1)
+-                        drawCurve(newPoints);
++                    if (newPoints.length() > 1) {
++                        if (currentTool == UBStylusTool::Calligraphy) {
++                            // For calligraphy, extract points without widths and use constant max width
++                            QList<QPointF> points;
++                            for (const auto& p : newPoints) {
++                                points << p.first;
++                            }
++                            drawCalligraphyCurve(points, width, 45.0);
++                        } else {
++                            drawCurve(newPoints);
++                        }
++                    }
+
+                     mDistanceFromLastStrokePoint = 0;
+                 }
+@@ -671,7 +682,11 @@ bool UBGraphicsScene::inputDeviceMove(const QPointF& scenePos, const qreal& pres
+                     {
+                         QPointF lastDrawnPoint = mCurrentStroke->points().last().first;
+
+-                        mTempPolygon = lineToPolygonItem(QLineF(lastDrawnPoint, scenePos), mPreviousWidth, width);
++                        if (currentTool == UBStylusTool::Calligraphy) {
++                            mTempPolygon = calligraphyLineToPolygonItem(QLineF(lastDrawnPoint, scenePos), width, 45.0);
++                        } else {
++                            mTempPolygon = lineToPolygonItem(QLineF(lastDrawnPoint, scenePos), mPreviousWidth, width);
++                        }
+                         addItem(mTempPolygon);
+                     }
+                 }
+@@ -754,7 +769,8 @@ bool UBGraphicsScene::inputDeviceRelease(int tool, Qt::KeyboardModifiers modifie
+
+             // replace the stroke by a simplified version of it
+             if ((currentTool == UBStylusTool::Pen && UBSettings::settings()->boardSimplifyPenStrokes->get().toBool())
+-                || (currentTool == UBStylusTool::Marker && UBSettings::settings()->boardSimplifyMarkerStrokes->get().toBool()))
++                || (currentTool == UBStylusTool::Marker && UBSettings::settings()->boardSimplifyMarkerStrokes->get().toBool())
++                || (currentTool == UBStylusTool::Calligraphy && UBSettings::settings()->boardSimplifyPenStrokes->get().toBool()))
+             {
+                 simplifyCurrentStroke();
+             }
+@@ -995,6 +1011,15 @@ void UBGraphicsScene::drawLineTo(const QPointF &pEndPoint, const qreal &startWid
+     }
+ }
+
++void UBGraphicsScene::drawCalligraphyLineTo(const QPointF& pEndPoint, const qreal& pWidth, qreal pNibAngle)
++{
++    UBGraphicsPolygonItem *polygonItem = calligraphyLineToPolygonItem(QLineF(mPreviousPoint, pEndPoint), pWidth, pNibAngle);
++    addPolygonItemToCurrentStroke(polygonItem);
++
++    mPreviousPoint = pEndPoint;
++    mPreviousWidth = pWidth;
++}
++
+ void UBGraphicsScene::drawCurve(const QList<QPair<QPointF, qreal> >& points)
+ {
+     UBGraphicsPolygonItem* polygonItem = curveToPolygonItem(points);
+@@ -1013,6 +1038,15 @@ void UBGraphicsScene::drawCurve(const QList<QPointF>& points, qreal startWidth,
+     mPreviousPoint = points.last();
+ }
+
++void UBGraphicsScene::drawCalligraphyCurve(const QList<QPointF>& points, qreal maxWidth, qreal nibAngle)
++{
++    UBGraphicsPolygonItem* polygonItem = calligraphyCurveToPolygonItem(points, maxWidth, nibAngle);
++    addPolygonItemToCurrentStroke(polygonItem);
++
++    mPreviousWidth = maxWidth;
++    mPreviousPoint = points.last();
++}
++
+ void UBGraphicsScene::addPolygonItemToCurrentStroke(UBGraphicsPolygonItem* polygonItem)
+ {
+     if (!polygonItem->brush().isOpaque())
+@@ -1266,6 +1300,15 @@ UBGraphicsPolygonItem* UBGraphicsScene::lineToPolygonItem(const QLineF &pLine, c
+     return polygonItem;
+ }
+
++UBGraphicsPolygonItem* UBGraphicsScene::calligraphyLineToPolygonItem(const QLineF& pLine, const qreal& pWidth, qreal pNibAngle)
++{
++    UBGraphicsPolygonItem *polygonItem = new UBGraphicsPolygonItem(pLine, pWidth, pNibAngle, true);
++
++    initPolygonItem(polygonItem);
++
++    return polygonItem;
++}
++
+ void UBGraphicsScene::initPolygonItem(UBGraphicsPolygonItem* polygonItem)
+ {
+     QColor colorOnDarkBG;
+@@ -1276,7 +1319,7 @@ void UBGraphicsScene::initPolygonItem(UBGraphicsPolygonItem* polygonItem)
+         colorOnDarkBG = UBApplication::boardController->markerColorOnDarkBackground();
+         colorOnLightBG = UBApplication::boardController->markerColorOnLightBackground();
+     }
+-    else // settings->stylusTool() == UBStylusTool::Pen + failsafe
++    else // settings->stylusTool() == UBStylusTool::Pen or UBStylusTool::Calligraphy + failsafe
+     {
+         colorOnDarkBG = UBApplication::boardController->penColorOnDarkBackground();
+         colorOnLightBG = UBApplication::boardController->penColorOnLightBackground();
+@@ -1321,6 +1364,13 @@ UBGraphicsPolygonItem* UBGraphicsScene::curveToPolygonItem(const QList<QPointF>&
+     return polygonToPolygonItem(polygon);
+ }
+
++UBGraphicsPolygonItem* UBGraphicsScene::calligraphyCurveToPolygonItem(const QList<QPointF>& points, qreal maxWidth, qreal nibAngle)
++{
++    QPolygonF polygon = UBGeometryUtils::calligraphyCurveToPolygon(points, maxWidth, nibAngle);
++
++    return polygonToPolygonItem(polygon);
++}
++
+ void UBGraphicsScene::clearSelectionFrame()
+ {
+     if (mSelectionFrame) {
+diff --git a/src/domain/UBGraphicsScene.h b/src/domain/UBGraphicsScene.h
+index 6aa1aef..a824fbf 100644
+--- a/src/domain/UBGraphicsScene.h
++++ b/src/domain/UBGraphicsScene.h
+@@ -194,10 +194,12 @@ class UBGraphicsScene: public UBCoreGraphicsScene, public UBItem, public std::en
+         void moveTo(const QPointF& pPoint);
+         void drawLineTo(const QPointF& pEndPoint, const qreal& pWidth, bool bLineStyle);
+         void drawLineTo(const QPointF& pEndPoint, const qreal& pStartWidth, const qreal& endWidth, bool bLineStyle);
++        void drawCalligraphyLineTo(const QPointF& pEndPoint, const qreal& pWidth, qreal pNibAngle = 45.0);
+         void eraseLineTo(const QPointF& pEndPoint, const qreal& pWidth);
+         void drawArcTo(const QPointF& pCenterPoint, qreal pSpanAngle);
+         void drawCurve(const QList<QPair<QPointF, qreal> > &points);
+         void drawCurve(const QList<QPointF>& points, qreal startWidth, qreal endWidth);
++        void drawCalligraphyCurve(const QList<QPointF>& points, qreal maxWidth, qreal nibAngle = 45.0);
+
+         bool isEmpty() const;
+
+@@ -408,9 +410,11 @@ signals:
+
+         UBGraphicsPolygonItem* lineToPolygonItem(const QLineF& pLine, const qreal& pWidth);
+         UBGraphicsPolygonItem* lineToPolygonItem(const QLineF &pLine, const qreal &pStartWidth, const qreal &pEndWidth);
++        UBGraphicsPolygonItem* calligraphyLineToPolygonItem(const QLineF& pLine, const qreal& pWidth, qreal pNibAngle = 45.0);
+
+         UBGraphicsPolygonItem* arcToPolygonItem(const QLineF& pStartRadius, qreal pSpanAngle, qreal pWidth);
+         UBGraphicsPolygonItem* curveToPolygonItem(const QList<QPair<QPointF, qreal> > &points);
++        UBGraphicsPolygonItem* calligraphyCurveToPolygonItem(const QList<QPointF>& points, qreal maxWidth, qreal nibAngle = 45.0);
+         UBGraphicsPolygonItem* curveToPolygonItem(const QList<QPointF> &points, qreal startWidth, qreal endWidth);
+         void addPolygonItemToCurrentStroke(UBGraphicsPolygonItem* polygonItem);
+
+diff --git a/src/frameworks/UBGeometryUtils.cpp b/src/frameworks/UBGeometryUtils.cpp
+index 30bd3c3..0c91d8a 100644
+--- a/src/frameworks/UBGeometryUtils.cpp
++++ b/src/frameworks/UBGeometryUtils.cpp
+@@ -442,6 +442,104 @@ qreal UBGeometryUtils::angle(const QPointF& p1, const QPointF& p2, const QPointF
+
+
+
++/**
++ * @brief Build and return a polygon from a line segment with calligraphic width variation
++ *
++ * A calligraphy pen has a flat nib at a specific angle. The effective width of the stroke
++ * varies based on the direction of the stroke relative to the nib angle.
++ *
++ * @param pLine The line to convert to a polygon
++ * @param pMaxWidth The maximum width (default pen width: 1.5, 3.0, or 8.0)
++ * @param pNibAngle The angle of the calligraphy nib in degrees (default 45°)
++ * @return A polygon representing the calligraphic stroke
++ */
++QPolygonF UBGeometryUtils::calligraphyLineToPolygon(const QLineF& pLine, const qreal& pMaxWidth, const qreal& pNibAngle)
++{
++    // Calculate the effective width based on stroke direction relative to nib angle
++    // The width varies from minWidth (when parallel to nib) to maxWidth (when perpendicular)
++    qreal minWidth = pMaxWidth * 0.25; // Minimum width is 25% of maximum
++
++    // Get the angle of the stroke
++    qreal strokeAngle = pLine.angle();
++
++    // Calculate the angle difference between stroke and nib
++    qreal angleDiff = qAbs(strokeAngle - pNibAngle);
++
++    // Normalize angle difference to 0-90 degrees
++    while (angleDiff > 90.0)
++        angleDiff = qAbs(angleDiff - 90.0);
++
++    // Calculate effective width using sine (perpendicular to nib = max width)
++    qreal effectiveWidth = minWidth + (pMaxWidth - minWidth) * qAbs(sin(angleDiff * PI / 180.0));
++
++    // Use the standard lineToPolygon with the calculated effective width
++    return lineToPolygon(pLine, effectiveWidth);
++}
++
++/**
++ * @brief Build and return a polygon from a list of points with calligraphic width variation
++ *
++ * Creates a curved stroke where the width varies based on the direction of each segment
++ * relative to the calligraphy nib angle.
++ *
++ * @param points List of points defining the curve
++ * @param maxWidth The maximum width (default pen width)
++ * @param nibAngle The angle of the calligraphy nib in degrees (default 45°)
++ * @return A polygon representing the calligraphic stroke
++ */
++QPolygonF UBGeometryUtils::calligraphyCurveToPolygon(const QList<QPointF>& points, qreal maxWidth, qreal nibAngle)
++{
++    int n_points = points.size();
++
++    if (n_points < 2)
++        return QPolygonF();
++
++    if (n_points == 2)
++        return calligraphyLineToPolygon(QLineF(points[0], points[1]), maxWidth, nibAngle);
++
++    // Calculate width for each point based on stroke direction
++    QList<QPair<QPointF, qreal> > pointsAndWidths;
++    qreal minWidth = maxWidth * 0.25;
++
++    for (int i(0); i < n_points; ++i) {
++        qreal effectiveWidth;
++
++        if (i == 0) {
++            // For first point, use direction to next point
++            QLineF segment(points[i], points[i+1]);
++            qreal strokeAngle = segment.angle();
++            qreal angleDiff = qAbs(strokeAngle - nibAngle);
++            while (angleDiff > 90.0)
++                angleDiff = qAbs(angleDiff - 90.0);
++            effectiveWidth = minWidth + (maxWidth - minWidth) * qAbs(sin(angleDiff * PI / 180.0));
++        }
++        else if (i == n_points - 1) {
++            // For last point, use direction from previous point
++            QLineF segment(points[i-1], points[i]);
++            qreal strokeAngle = segment.angle();
++            qreal angleDiff = qAbs(strokeAngle - nibAngle);
++            while (angleDiff > 90.0)
++                angleDiff = qAbs(angleDiff - 90.0);
++            effectiveWidth = minWidth + (maxWidth - minWidth) * qAbs(sin(angleDiff * PI / 180.0));
++        }
++        else {
++            // For middle points, average the direction from previous and to next point
++            QLineF segment1(points[i-1], points[i]);
++            QLineF segment2(points[i], points[i+1]);
++            qreal avgAngle = (segment1.angle() + segment2.angle()) / 2.0;
++            qreal angleDiff = qAbs(avgAngle - nibAngle);
++            while (angleDiff > 90.0)
++                angleDiff = qAbs(angleDiff - 90.0);
++            effectiveWidth = minWidth + (maxWidth - minWidth) * qAbs(sin(angleDiff * PI / 180.0));
++        }
++
++        pointsAndWidths << QPair<QPointF, qreal>(points[i], effectiveWidth);
++    }
++
++    // Use the existing curveToPolygon with calculated widths
++    return curveToPolygon(pointsAndWidths, true, true);
++}
++
+ /**
+  * @brief Calculate a quadratic Bézier curve and return it in the form of a list of points
+  * @param p0 The start point of the curve
+diff --git a/src/frameworks/UBGeometryUtils.h b/src/frameworks/UBGeometryUtils.h
+index f267f1f..271f6b1 100644
+--- a/src/frameworks/UBGeometryUtils.h
++++ b/src/frameworks/UBGeometryUtils.h
+@@ -45,6 +45,9 @@ class UBGeometryUtils
+
+         static QPolygonF arcToPolygon(const QLineF& startRadius, qreal spanAngle, qreal width);
+
++        static QPolygonF calligraphyLineToPolygon(const QLineF& pLine, const qreal& pMaxWidth, const qreal& pNibAngle = 45.0);
++        static QPolygonF calligraphyCurveToPolygon(const QList<QPointF>& points, qreal maxWidth, qreal nibAngle = 45.0);
++
+         static QPolygonF lineToPolygon(const QPointF& pStart, const QPointF& pEnd,
+                 const qreal& pStartWidth, const qreal& pEndWidth);
+         static QPolygonF curveToPolygon(const QList<QPointF>& points, qreal startWidth, qreal endWidth);
+diff --git a/src/gui/UBStylusPalette.cpp b/src/gui/UBStylusPalette.cpp
+index 0e8b5b7..45fa69f 100644
+--- a/src/gui/UBStylusPalette.cpp
++++ b/src/gui/UBStylusPalette.cpp
+@@ -63,6 +63,7 @@ UBStylusPalette::UBStylusPalette(QWidget *parent, Qt::Orientation orient)
+
+     actions << UBApplication::mainWindow->actionPointer;
+     actions << UBApplication::mainWindow->actionLine;
++    actions << UBApplication::mainWindow->actionCalligraphy;
+     actions << UBApplication::mainWindow->actionText;
+     actions << UBApplication::mainWindow->actionCapture;
+
+--
+2.43.0
